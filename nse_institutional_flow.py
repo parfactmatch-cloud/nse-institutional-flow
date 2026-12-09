@@ -153,9 +153,11 @@ def parse_expiry(s: str) -> Optional[date]:
 
 
 def find_monthly_expiry(expiry_dates: list[str]) -> Optional[str]:
-    """Find the monthly expiry — the LAST Thursday-class expiry in the current calendar month
+    """Find the monthly expiry — the LAST expiry in the current calendar month
     (or next month if we're past the current month's last expiry).
-    NSE shifts to Wednesday if Thursday is a holiday; the rule "last expiry of the month" handles both.
+    NSE weekly expiries are Tuesdays (since Sep 2025); a holiday shifts the
+    expiry to the previous trading day, but the rule "last expiry of the
+    month" handles both.
     """
     today = date.today()
     parsed = [(parse_expiry(s), s) for s in expiry_dates]
@@ -349,10 +351,19 @@ def append_history(record: dict) -> None:
 
 
 def cumulative_5day(df: pd.DataFrame, col: str) -> Optional[float]:
-    """Sum the last 5 entries of `col`. Returns None if fewer than 2 rows."""
-    if df.empty or col not in df.columns or len(df) < 2:
+    """Sum the last 5 *valid* entries of `col`.
+
+    Returns None when fewer than 2 valid values exist. A run of failed
+    fetches must read as unknown, never as zero flow: pandas skips NaN
+    when summing, so the old code turned five missing days into 0.0 and
+    the verdict printed "neutral" for data that never arrived.
+    """
+    if df.empty or col not in df.columns:
         return None
-    return float(pd.to_numeric(df[col].tail(5), errors="coerce").sum())
+    valid = pd.to_numeric(df[col].tail(5), errors="coerce").dropna()
+    if len(valid) < 2:
+        return None
+    return float(valid.sum())
 
 
 # ============ VERDICT LOGIC ============
@@ -386,6 +397,8 @@ def status_verdict(
         elif fii_net < -1000:
             fii_signal = -1
             reasons.append(f"FII today {fii_net:.0f} Cr (single-day, treat cautiously)")
+    else:
+        reasons.append("FII flow unknown (no recent data)")
 
     # DII signal
     dii_signal = 0
@@ -401,6 +414,8 @@ def status_verdict(
             dii_signal = 1
         elif dii_net < -1000:
             dii_signal = -1
+    else:
+        reasons.append("DII flow unknown (no recent data)")
 
     # PCR contrarian signal
     pcr_signal = 0

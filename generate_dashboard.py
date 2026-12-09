@@ -279,7 +279,6 @@ def build_html(df: pd.DataFrame) -> str:
 
 <nav class="tabbar">
   <a href="index.html" class="tab active">Institutional Flow</a>
-  <a href="gex.html" class="tab">Dealer Gamma (GEX)</a>
 </nav>
 
 <div class="verdict-box">
